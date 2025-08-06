@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Region Distance Calculator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 flex items-center justify-center min-h-screen">
+    <div class="w-full max-w-md mx-auto p-6 md:p-8 bg-white dark:bg-gray-800 rounded-xl shadow-lg">
+        <h1 class="text-2xl md:text-3xl font-bold text-center text-gray-800 dark:text-white mb-6">
+            Region Distance Calculator
+        </h1>
+        <p class="text-center text-gray-600 dark:text-gray-400 mb-6">
+            Enter two locations to find the straight-line distance between them.
+        </p>
+
+        <!-- Input Fields -->
+        <div class="space-y-4">
+            <div>
+                <label for="region1" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Location 1</label>
+                <input type="text" id="region1" class="w-full px-4 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="e.g., Surabaya, Indonesia">
+            </div>
+            <div>
+                <label for="region2" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Location 2</label>
+                <input type="text" id="region2" class="w-full px-4 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" placeholder="e.g., London, UK">
+            </div>
+        </div>
+
+        <!-- Calculate Button -->
+        <button id="calculateBtn" class="mt-8 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition duration-300 ease-in-out flex items-center justify-center">
+            <span id="btnText">Calculate Distance</span>
+            <div id="loader" class="loader hidden ml-3"></div>
+        </button>
+
+        <!-- Result Display -->
+        <div id="result" class="mt-6 text-center text-lg font-medium"></div>
+    </div>
+
+    <script>
+        const calculateBtn = document.getElementById('calculateBtn');
+        const region1Input = document.getElementById('region1');
+        const region2Input = document.getElementById('region2');
+        const resultDiv = document.getElementById('result');
+        const btnText = document.getElementById('btnText');
+        const loader = document.getElementById('loader');
+
+        calculateBtn.addEventListener('click', calculateDistance);
+        region1Input.addEventListener('keydown', (e) => e.key === 'Enter' && region2Input.focus());
+        region2Input.addEventListener('keydown', (e) => e.key === 'Enter' && calculateDistance());
+
+        async function getCoordinates(region) {
+            // This function fetches coordinates from the Nominatim API.
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(region)}`;
+            try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                    throw new Error('Network response was not ok.');
+                }
+                const data = await response.json();
+                if (data.length > 0) {
+                    return {
+                        lat: parseFloat(data[0].lat),
+                        lon: parseFloat(data[0].lon),
+                        name: data[0].display_name
+                    };
+                } else {
+                    return null; // Location not found
+                }
+            } catch (error) {
+                console.error('Failed to fetch coordinates:', error);
+                throw new Error(`Could not fetch details for ${region}.`);
+            }
+        }
+
+        function haversineDistance(coords1, coords2) {
+            // This function calculates the distance between two points on Earth.
+            const R = 6371; // Radius of Earth in kilometers
+            const dLat = (coords2.lat - coords1.lat) * Math.PI / 180;
+            const dLon = (coords2.lon - coords1.lon) * Math.PI / 180;
+            const lat1 = coords1.lat * Math.PI / 180;
+            const lat2 = coords2.lat * Math.PI / 180;
+
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2) * Math.cos(lat1) * Math.cos(lat2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c; // Distance in kilometers
+        }
+        
+        function setLoading(isLoading) {
+            if (isLoading) {
+                btnText.classList.add('hidden');
+                loader.classList.remove('hidden');
+                calculateBtn.disabled = true;
+            } else {
+                btnText.classList.remove('hidden');
+                loader.classList.add('hidden');
+                calculateBtn.disabled = false;
+            }
+        }
+
+        async function calculateDistance() {
+            const region1 = region1Input.value.trim();
+            const region2 = region2Input.value.trim();
+
+            if (!region1 || !region2) {
+                resultDiv.innerHTML = `<p class="text-red-500">Please enter both locations.</p>`;
+                return;
+            }
+
+            setLoading(true);
+            resultDiv.innerHTML = '';
+
+            try {
+                // Fetch coordinates for both regions concurrently.
+                const [coords1, coords2] = await Promise.all([
+                    getCoordinates(region1),
+                    getCoordinates(region2)
+                ]);
+
+                if (!coords1) {
+                    throw new Error(`Could not find location: "${region1}"`);
+                }
+                if (!coords2) {
+                    throw new Error(`Could not find location: "${region2}"`);
+                }
+
+                const distance = haversineDistance(coords1, coords2);
+                const distanceMiles = distance * 0.621371;
+
+                resultDiv.innerHTML = `
+                    <div class="p-4 bg-blue-50 dark:bg-gray-700 rounded-lg">
+                        <p class="text-gray-800 dark:text-gray-200">
+                            The distance between <br>
+                            <span class="font-bold text-blue-600 dark:text-blue-400">${coords1.name}</span><br> 
+                            and <br>
+                            <span class="font-bold text-blue-600 dark:text-blue-400">${coords2.name}</span><br> 
+                            is approximately:
+                        </p>
+                        <p class="text-3xl font-bold text-gray-900 dark:text-white mt-2">
+                            ${distance.toFixed(2)} km
+                        </p>
+                        <p class="text-lg text-gray-600 dark:text-gray-400">
+                            (${distanceMiles.toFixed(2)} miles)
+                        </p>
+                    </div>
+                `;
+
+            } catch (error) {
+                resultDiv.innerHTML = `<p class="text-red-500">${error.message}</p>`;
+            } finally {
+                setLoading(false);
+            }
+        }
+    </script>
+</body>
+</html>
